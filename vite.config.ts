@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 import obfuscator from 'vite-plugin-javascript-obfuscator';
 
 const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('build');
+const isWebBuild = process.env.VITE_APP_PLATFORM === 'web';
 const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
 
 export default defineConfig({
@@ -15,7 +16,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    ...(isProd
+    ...(isProd && !isWebBuild
       ? [
           obfuscator({
             include: ['**/src/**/*.ts', '**/src/**/*.tsx'],

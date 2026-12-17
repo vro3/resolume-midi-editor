@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MidiShortcutPreset name="Synthetic Example" presetId="1">
+	<versionInfo name="Resolume Arena" majorVersion="7" minorVersion="0"/>
+	<ShortcutManager name="MIDIShortcutManagerShortcuts">
+		<Shortcut name="Shortcut" uniqueId="1" paramNodeName="ParamEvent" behaviour="1028" inputDeviceName="Example Pad Grid">
+			<ShortcutPath name="InputPath" path="/composition/layers/1/clips/1/connect" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/layers/1/clips/1/connect" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="72057594037937296" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="2" paramNodeName="ParamEvent" behaviour="1028" inputDeviceName="Example Pad Grid">
+			<ShortcutPath name="InputPath" path="/composition/layers/1/clips/2/connect" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/layers/1/clips/2/connect" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="72057594037937552" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="3" paramNodeName="ParamEvent" behaviour="1028" inputDeviceName="Example Pad Grid">
+			<ShortcutPath name="InputPath" path="/composition/layers/1/clips/3/connect" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/layers/1/clips/3/connect" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="72057594037937808" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="4" paramNodeName="ParamEvent" behaviour="1028" inputDeviceName="Example Pad Grid">
+			<ShortcutPath name="InputPath" path="/composition/connectnextcolumn" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/connectnextcolumn" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="72057594037938064" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="5" paramNodeName="RangedParam[bool]" behaviour="4" inputDeviceName="Example Pad Grid">
+			<ShortcutPath name="InputPath" path="/composition/bypassed" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/bypassed" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="72057594037940377" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="6" paramNodeName="ParamEvent" behaviour="1028" inputDeviceName="Example Pad Grid">
+			<ShortcutPath name="InputPath" path="/composition/disconnectall" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/disconnectall" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="72057594037940633" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="7" paramNodeName="ParamRange" behaviour="8" inputDeviceName="Example Controller">
+			<ShortcutPath name="InputPath" path="/composition/speed" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/speed" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="144115188075856304" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="8" paramNodeName="ParamRange" behaviour="8" inputDeviceName="Example Controller">
+			<ShortcutPath name="InputPath" path="/composition/master" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/master" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="144115188075857840" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="9" paramNodeName="ParamRange" behaviour="8" inputDeviceName="Example Controller">
+			<ShortcutPath name="InputPath" path="/composition/layers/1/video/opacity" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/layers/1/video/opacity" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="144115188075858096" value="0" numSteps="128"/>
+		</Shortcut>
+		<Shortcut name="Shortcut" uniqueId="10" paramNodeName="ParamRange" behaviour="8" inputDeviceName="Example Controller">
+			<ShortcutPath name="InputPath" path="/composition/layers/2/video/opacity" translationType="2" allowedTranslationTypes="7"/>
+			<ShortcutPath name="OutputPath" path="/composition/layers/2/video/opacity" translationType="2" allowedTranslationTypes="7"/>
+			<ValueRange min="0" max="1"/>
+			<RawInputMessage key="144115188075858352" value="0" numSteps="128"/>
+		</Shortcut>
+	</ShortcutManager>
+</MidiShortcutPreset>

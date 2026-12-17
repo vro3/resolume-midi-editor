@@ -40,7 +40,27 @@ export interface PlatformBridge {
   os: 'darwin' | 'win32' | 'linux' | string;
 }
 
+export type WebMidiStatus = 'unrequested' | 'granted' | 'denied' | 'unsupported';
+
+export interface ResolumeWebCapabilities {
+  readonly isWeb: true;
+  readonly midiSupported: boolean;
+  readonly supportsFileSystemAccess: boolean;
+  readonly supportsDirectoryPicker: boolean;
+  getMidiStatus(): WebMidiStatus;
+  requestMidiAccess(): Promise<WebMidiStatus>;
+  openExamplePreset(): Promise<ResolumeFileResult>;
+  openFolder(): Promise<PresetListing | null>;
+  hasBackup(presetPath: string): Promise<boolean>;
+  downloadBackup(presetPath: string): Promise<boolean>;
+  exportSidecar(presetPath: string, data: SidecarData): void;
+  importSidecar(): Promise<SidecarData | null>;
+  isExamplePath(presetPath: string | null): boolean;
+  canWriteInPlace(presetPath: string | null): boolean;
+}
+
 export interface ResolumeEditorApi {
+  web?: ResolumeWebCapabilities;
   openResolumeFile(): Promise<ResolumeFileResult | null>;
   openResolumePath(path: string): Promise<ResolumeFileResult | null>;
   saveResolumeFile(path: string | null, text: string): Promise<ResolumeSaveResult | null>;

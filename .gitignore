@@ -8,3 +8,5 @@ coverage/
 .DS_Store
 *.log
 .env*
+
+dist-web/

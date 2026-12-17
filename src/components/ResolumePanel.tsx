@@ -15,7 +15,7 @@
 //   (i.e., the user just clicked Save in Resolume).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileUp, Save, FilePlus2, Plus, Trash2, Target, RefreshCw, Files, AlertTriangle, HelpCircle, Undo2, Redo2 } from 'lucide-react';
+import { FileUp, Save, FilePlus2, Plus, Trash2, Target, RefreshCw, Files, AlertTriangle, HelpCircle, Undo2, Redo2, Download, FolderOpen } from 'lucide-react';
 import { parsePreset, serializePreset } from '../resolume/preset-io';
 import {
   tryDecodeRawInputKey,
@@ -61,7 +61,7 @@ const COL_DEFS: Array<{ key: string; label: string; defaultW: number; sort: Sort
   { key: 'device',   label: 'Input Device', defaultW: 160, sort: null },
   { key: 'behavior', label: 'Behavior',     defaultW: 140, sort: 'behavior' },
   { key: 'param',    label: 'Param Node',   defaultW: 110, sort: null },
-  { key: 'path',     label: 'Input Path',   defaultW: 240, sort: 'path' },
+  { key: 'path',     label: 'Input Path',   defaultW: 320, sort: 'path' },
 ];
 
 // Row identity for the UI. uniqueId is NOT reliable: Resolume's controller-
@@ -112,6 +112,8 @@ export default function ResolumePanel() {
   const [recentlyAdded, setRecentlyAdded] = useState<Set<string>>(() => new Set());
   const [sidecar, setSidecar] = useState<SidecarData>(() => emptySidecar());
   const [undoHint, setUndoHint] = useState<'undo' | 'redo' | null>(null);
+  const [hasWebBackup, setHasWebBackup] = useState(false);
+  const web = window.api?.web;
 
   // MIDI Learn target — captures the next incoming MIDI message into the row's
   // keyRaw. One-shot. Used when the user wants to add/edit a row offline
@@ -401,6 +403,11 @@ export default function ResolumePanel() {
       // A fresh load (open/reload) is a new baseline — undo history from the
       // previous file (or previous version of this file) no longer applies.
       clearUndoHistory();
+      if (window.api?.web) {
+        setHasWebBackup(await window.api.web.hasBackup(result.path));
+      } else {
+        setHasWebBackup(false);
+      }
       refreshRecent();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -422,7 +429,46 @@ export default function ResolumePanel() {
     if (!window.api) return;
     if (!confirmDiscard()) return;
     await runFileOperation(async () => openFromResult(await window.api!.openResolumePath(path)));
-  }, [openFromResult, confirmDiscard]);
+  }, [openFromResult, confirmDiscard, runFileOperation]);
+
+  const openExample = useCallback(async () => {
+    if (!window.api?.web) return;
+    if (!confirmDiscard()) return;
+    await runFileOperation(async () => openFromResult(await window.api!.web!.openExamplePreset()));
+  }, [openFromResult, confirmDiscard, runFileOperation]);
+
+  const openFolder = useCallback(async () => {
+    if (!window.api?.web) return;
+    await runFileOperation(async () => {
+      const listing = await window.api!.web!.openFolder();
+      if (listing) setRecentPresets(listing.presets);
+    });
+  }, [runFileOperation]);
+
+  const reloadCurrentFile = useCallback(async () => {
+    if (!window.api?.web || !filePathRef.current) return;
+    if (!window.api.web.canWriteInPlace(filePathRef.current)) return;
+    if (dirtyRef.current && !window.confirm('Reloading will discard your unsaved changes. Reload anyway?')) return;
+    const target = filePathRef.current;
+    await runFileOperation(async () => openFromResult(await window.api!.openResolumePath(target), { highlightNew: true }));
+  }, [openFromResult, runFileOperation]);
+
+  const exportLabels = useCallback(() => {
+    if (!window.api?.web || !filePathRef.current) return;
+    window.api.web.exportSidecar(filePathRef.current, sidecarRef.current);
+  }, []);
+
+  const importLabels = useCallback(async () => {
+    if (!window.api?.web || !presetRef.current) return;
+    await runFileOperation(async () => {
+      const imported = await window.api!.web!.importSidecar();
+      if (!imported) return;
+      pushUndoSnapshot();
+      sidecarRef.current = imported;
+      setSidecar(imported);
+      markSidecarDirty(true);
+    });
+  }, [runFileOperation, pushUndoSnapshot, markSidecarDirty]);
 
   // Resolume crashes on shortcuts with empty InputPaths (it strips the path
   // slots on load, then the binding has nothing to attach to and the
@@ -478,6 +524,9 @@ export default function ResolumePanel() {
       await persist(result.path, diskData, result.path !== filePath);
       if (sidecarRef.current === snap) markSidecarDirty(false);
       setDirty(false);
+      if (window.api?.web) {
+        setHasWebBackup(await window.api.web.hasBackup(result.path));
+      }
       refreshRecent();
       // Resolume reads its shortcut presets into memory once and never
       // re-reads from disk. After saving, the user has to switch presets in
@@ -781,8 +830,8 @@ export default function ResolumePanel() {
   }, [preset, filter, sidecar, labelKeyOf, sortCol, sortDir]);
 
   return (
-    <div inert={fileBusy} aria-busy={fileBusy} className="flex flex-col h-screen bg-zinc-950 text-zinc-100">
-      <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-950 flex-shrink-0">
+    <div inert={fileBusy} aria-busy={fileBusy} className="flex flex-col h-full min-h-0 bg-zinc-950 text-zinc-100">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-zinc-800 bg-zinc-950 flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-lg font-semibold text-zinc-100 whitespace-nowrap" title={`Version ${__APP_VERSION__}`}>
             Preset Editor for Resolume
@@ -801,7 +850,7 @@ export default function ResolumePanel() {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           <button
             onClick={() => setShowHelp(true)}
             className="flex items-center justify-center w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700"
@@ -810,7 +859,7 @@ export default function ResolumePanel() {
             <HelpCircle size={14} />
           </button>
           <ControllerPicker inputs={detectedInputs} busy={polling} refresh={refreshInputs} selectedInput={selectedInput} onSelectInput={setSelectedInput} />
-          <div className="w-px h-6 bg-zinc-800 mx-1" />
+          <div className="hidden sm:block w-px h-6 bg-zinc-800 mx-1" />
           {recentPresets.length > 0 && (
             <select
               value={filePath ?? ''}
@@ -823,6 +872,25 @@ export default function ResolumePanel() {
                 <option key={p.path} value={p.path}>{p.name}</option>
               ))}
             </select>
+          )}
+          {web?.supportsDirectoryPicker && (
+            <button
+              onClick={openFolder}
+              className="flex items-center gap-1.5 text-sm px-2.5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
+              title="Open your Resolume Shortcuts/MIDI folder to switch presets from the list"
+            >
+              <FolderOpen size={14} /> <span className="hidden md:inline">Folder</span>
+            </button>
+          )}
+          {web && web.canWriteInPlace(filePath) && (
+            <button
+              onClick={reloadCurrentFile}
+              className="flex items-center justify-center w-8 h-8 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
+              title="Reload this preset from disk"
+              aria-label="Reload preset from disk"
+            >
+              <RefreshCw size={13} />
+            </button>
           )}
           <button
             onClick={open}
@@ -848,6 +916,10 @@ export default function ResolumePanel() {
         </div>
       </header>
 
+      <div className="sm:hidden px-3 py-1.5 text-[11px] bg-zinc-900 text-zinc-400 border-b border-zinc-800 flex-shrink-0">
+        Best on desktop for editing and MIDI Learn — scroll sideways to inspect bindings.
+      </div>
+
       {error && (
         <div className="px-4 py-2 text-sm bg-red-900/40 text-red-200 border-b border-red-700 flex-shrink-0">
           {error}
@@ -865,15 +937,43 @@ export default function ResolumePanel() {
         </div>
       )}
       {firstSaveHint && (
-        <div className="px-4 py-2 text-xs bg-emerald-900/30 text-emerald-100 border-b border-emerald-700/50 flex items-center justify-between flex-shrink-0">
-          <span>Saved. Heads-up: Resolume caches presets — re-select the preset in Resolume's Shortcuts menu to load your changes.</span>
-          <button onClick={() => setFirstSaveHint(false)} className="text-emerald-300 hover:text-white">dismiss</button>
+        <div className="px-4 py-2 text-xs bg-emerald-900/30 text-emerald-100 border-b border-emerald-700/50 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+          <span>
+            {web && !web.canWriteInPlace(filePath)
+              ? 'Downloaded. Copy the saved .xml into Resolume’s Shortcuts/MIDI folder and re-select the preset in Resolume to load your changes.'
+              : 'Saved. Heads-up: Resolume caches presets — re-select the preset in Resolume’s Shortcuts menu to load your changes.'}
+          </span>
+          <div className="flex items-center gap-3">
+            {web && hasWebBackup && filePath && (
+              <button
+                onClick={() => void web.downloadBackup(filePath)}
+                className="flex items-center gap-1 text-emerald-200 hover:text-white underline"
+              >
+                <Download size={12} /> Download original .bak
+              </button>
+            )}
+            <button onClick={() => setFirstSaveHint(false)} className="text-emerald-300 hover:text-white">dismiss</button>
+          </div>
         </div>
       )}
       {savedHint && (
-        <div className="px-4 py-2 text-xs bg-emerald-900/30 text-emerald-100 border-b border-emerald-700/50 flex items-center justify-between flex-shrink-0">
-          <span>Saved. Resolume only re-reads shortcut presets when you switch them — pick a different preset in Resolume's dropdown and switch back to see your changes there.</span>
-          <button onClick={() => setSavedHint(false)} className="text-emerald-300 hover:text-white">dismiss</button>
+        <div className="px-4 py-2 text-xs bg-emerald-900/30 text-emerald-100 border-b border-emerald-700/50 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+          <span>
+            {web && !web.canWriteInPlace(filePath)
+              ? 'Downloaded. Copy the .xml to Resolume’s Shortcuts/MIDI folder and re-select it in Resolume.'
+              : 'Saved. Resolume only re-reads shortcut presets when you switch them — pick a different preset in Resolume’s dropdown and switch back to see your changes there.'}
+          </span>
+          <div className="flex items-center gap-3">
+            {web && hasWebBackup && filePath && (
+              <button
+                onClick={() => void web.downloadBackup(filePath)}
+                className="flex items-center gap-1 text-emerald-200 hover:text-white underline"
+              >
+                <Download size={12} /> Download .bak
+              </button>
+            )}
+            <button onClick={() => setSavedHint(false)} className="text-emerald-300 hover:text-white">dismiss</button>
+          </div>
         </div>
       )}
       {reloadAvailable && (
@@ -892,19 +992,37 @@ export default function ResolumePanel() {
       )}
 
       {!preset ? (
-        <div className="flex-1 flex items-center justify-center">
+        <div className="flex-1 flex items-center justify-center p-4 overflow-auto">
           <div className="text-center max-w-md">
             <Files size={48} className="mx-auto mb-4 text-zinc-700" />
             <p className="text-zinc-300 mb-1 text-lg font-medium">No preset loaded.</p>
             <p className="text-zinc-500 text-sm mb-6">
               Open one of your Resolume MIDI shortcut presets to get started.
             </p>
-            <button
-              onClick={open}
-              className="flex items-center gap-2 mx-auto text-sm px-4 py-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-500"
-            >
-              <FileUp size={14} /> Open Preset
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                onClick={open}
+                className="flex items-center gap-2 text-sm px-4 py-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-500"
+              >
+                <FileUp size={14} /> Open Preset
+              </button>
+              {web && (
+                <button
+                  onClick={openExample}
+                  className="flex items-center gap-2 text-sm px-4 py-2 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
+                >
+                  Try example preset
+                </button>
+              )}
+              {web?.supportsDirectoryPicker && (
+                <button
+                  onClick={openFolder}
+                  className="flex items-center gap-2 text-sm px-4 py-2 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
+                >
+                  <FolderOpen size={14} /> Open Folder
+                </button>
+              )}
+            </div>
             {recentPresets.length > 0 && (
               <div className="mt-6 text-left">
                 <p className="text-[10px] uppercase tracking-widest text-zinc-600 mb-2">Recent</p>
@@ -929,23 +1047,43 @@ export default function ResolumePanel() {
         </div>
       ) : (
         <>
-          <div className="flex items-center gap-3 px-4 py-2 border-b border-zinc-800 bg-zinc-900/40 text-xs text-zinc-400 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 border-b border-zinc-800 bg-zinc-900/40 text-xs text-zinc-400 flex-shrink-0">
             <span>
               <span className="font-medium text-zinc-200">{preset.name}</span>
               <span className="ml-2 text-zinc-500">({preset.shortcuts.length} shortcuts)</span>
             </span>
-            <button
-              onClick={addShortcut}
-              className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-500"
-            >
-              <Plus size={12} /> Add Shortcut
-            </button>
+            <div className="sm:ml-auto flex flex-wrap items-center gap-2">
+              {web && (
+                <>
+                  <button
+                    onClick={importLabels}
+                    className="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700"
+                    title="Import row labels from a .midibrain.json sidecar file"
+                  >
+                    Import labels
+                  </button>
+                  <button
+                    onClick={exportLabels}
+                    className="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700"
+                    title="Download row labels as a .midibrain.json sidecar file"
+                  >
+                    Export labels
+                  </button>
+                </>
+              )}
+              <button
+                onClick={addShortcut}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-500"
+              >
+                <Plus size={12} /> Add Shortcut
+              </button>
+            </div>
             <input
               type="text"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Filter by label, path, or message…"
-              className="px-2 py-1 bg-zinc-900 border border-zinc-700 rounded text-zinc-100 text-xs w-72"
+              className="px-2 py-1 bg-zinc-900 border border-zinc-700 rounded text-zinc-100 text-xs w-full sm:w-72"
             />
           </div>
 
@@ -979,7 +1117,14 @@ export default function ResolumePanel() {
           )}
 
           <div className="flex-1 overflow-auto">
-            <table className="text-xs text-zinc-200" style={{ tableLayout: 'fixed' }}>
+            <table
+              className="text-xs text-zinc-200"
+              style={{
+                tableLayout: 'fixed',
+                width: 112 + COL_DEFS.reduce((sum, c) => sum + (colWidths[c.key] ?? c.defaultW), 0),
+                minWidth: '100%',
+              }}
+            >
               <thead className="sticky top-0 bg-zinc-900 border-b border-zinc-800 z-10">
                 <tr className="text-left text-zinc-400">
                   <th className="px-2 py-2" style={{ width: 32 }}>
@@ -1214,9 +1359,10 @@ export default function ResolumePanel() {
                 changes — Resolume only reads shortcut presets from disk when you switch to them.
               </li>
               <li>
-                <strong className="text-zinc-100">Backups.</strong> The first time a session overwrites a preset,
-                the editor copies the original alongside it as <code className="text-zinc-400">&lt;filename&gt;.bak</code> in
-                the same folder, before writing your changes.
+                <strong className="text-zinc-100">Backups.</strong>{' '}
+                {web
+                  ? 'Before overwriting a file in place for the first time in a session, the browser saves the original XML in local IndexedDB storage (if that backup fails, nothing is written). Use “Download original .bak” after saving to keep a copy on disk. Row labels are also stored locally in this browser and can be imported/exported as .midibrain.json.'
+                  : <>The first time a session overwrites a preset, the editor copies the original alongside it as <code className="text-zinc-400">&lt;filename&gt;.bak</code> in the same folder, before writing your changes.</>}
               </li>
               <li>
                 <strong className="text-zinc-100">Empty Input Paths.</strong> Resolume can crash on a shortcut with
@@ -1234,10 +1380,10 @@ export default function ResolumePanel() {
                 native undo while you're typing in them.
               </li>
               <li>
-                <strong className="text-zinc-100">Error log.</strong> Unexpected errors are appended to
-                {' '}<code className="text-zinc-400">error.log</code> in the app's data folder (macOS: <code className="text-zinc-400">~/Library/Application Support/Preset Editor for Resolume/error.log</code>;
-                Windows: <code className="text-zinc-400">%APPDATA%\Preset Editor for Resolume\error.log</code>) —
-                useful to attach if you file a bug report.
+                <strong className="text-zinc-100">{web ? 'Privacy & local storage.' : 'Error log.'}</strong>{' '}
+                {web
+                  ? 'Everything stays on your device — presets, labels, and MIDI messages never leave your browser, and no analytics or crash reports are transmitted.'
+                  : <>Unexpected errors are appended to <code className="text-zinc-400">error.log</code> in the app's data folder (macOS: <code className="text-zinc-400">~/Library/Application Support/Preset Editor for Resolume/error.log</code>; Windows: <code className="text-zinc-400">%APPDATA%\Preset Editor for Resolume\error.log</code>) — useful to attach if you file a bug report.</>}
               </li>
             </ul>
           </div>

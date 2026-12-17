@@ -10,6 +10,7 @@
     "dev": "vite --port=3457 --host=127.0.0.1",
     "dev:electron": "concurrently \"vite --port=3457\" \"wait-on http://localhost:3457 && NODE_ENV=development ELECTRON_RUN_AS_NODE= electron .\"",
     "build": "vite build && node scripts/build-electron-cjs.js",
+    "build:web": "VITE_APP_PLATFORM=web vite build --outDir dist-web --emptyOutDir",
     "build:electron": "npm run build && electron-builder --mac",
     "build:electron:win": "npm run build && electron-builder --win -c.npmRebuild=false",
     "build:electron:all": "npm run build && electron-builder --mac --win",
@@ -17,7 +18,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist release electron-dist",
     "lint": "tsc --noEmit",
-    "test": "npm run test:resolume && npm run test:atomic && node --import tsx --test scripts/test-sidecar.mjs",
+    "test": "npm run test:resolume && npm run test:atomic && node --import tsx --test scripts/test-sidecar.mjs scripts/test-web-bridge.mjs",
     "test:resolume": "tsx scripts/test-resolume-roundtrip.mjs",
     "test:atomic": "node --test scripts/test-atomic-file.mjs",
     "rebuild": "electron-rebuild -f -w midi"
