@@ -51,6 +51,7 @@ export interface ResolumeWebCapabilities {
   requestMidiAccess(): Promise<WebMidiStatus>;
   openExamplePreset(): Promise<ResolumeFileResult>;
   openFolder(): Promise<PresetListing | null>;
+  earlierCopies(presetPath: string): Promise<Array<{ path: string; backup: boolean; labels: boolean }>>;
   hasBackup(presetPath: string): Promise<boolean>;
   downloadBackup(presetPath: string): Promise<boolean>;
   exportSidecar(presetPath: string, data: SidecarData): void;

@@ -114,6 +114,14 @@ export default function ResolumePanel() {
   const [undoHint, setUndoHint] = useState<'undo' | 'redo' | null>(null);
   const [hasWebBackup, setHasWebBackup] = useState(false);
   const web = window.api?.web;
+  const [earlier, setEarlier] = useState<Array<{ path: string; backup: boolean; labels: boolean }>>([]);
+  useEffect(() => {
+    setEarlier([]);
+    if (!web || !filePath) return;
+    let active = true;
+    void web.earlierCopies(filePath).then(copies => { if (active) setEarlier(copies); }).catch(() => {});
+    return () => { active = false; };
+  }, [web, filePath]);
 
   // MIDI Learn target — captures the next incoming MIDI message into the row's
   // keyRaw. One-shot. Used when the user wants to add/edit a row offline
@@ -936,6 +944,17 @@ export default function ResolumePanel() {
           </span>
         </div>
       )}
+      {web && earlier.map(copy => (
+        <div key={copy.path} className="px-4 py-2 text-xs bg-amber-900/30 text-amber-100 border-b border-amber-700/50 flex flex-wrap items-center gap-3">
+          <span>Earlier data for {copy.path} may belong to another file. Check it before importing.</span>
+          {copy.backup && <button className="underline" onClick={() => void web.downloadBackup(copy.path)}>Download earlier backup</button>}
+          {copy.labels && <button className="underline" onClick={async () => {
+            const labels = await window.api?.readSidecar(copy.path);
+            if (labels) web.exportSidecar(copy.path, labels);
+          }}>Download earlier labels</button>}
+          <button className="underline" onClick={() => setEarlier(items => items.filter(item => item !== copy))}>Dismiss</button>
+        </div>
+      ))}
       {firstSaveHint && (
         <div className="px-4 py-2 text-xs bg-emerald-900/30 text-emerald-100 border-b border-emerald-700/50 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
           <span>
@@ -1361,7 +1380,7 @@ export default function ResolumePanel() {
               <li>
                 <strong className="text-zinc-100">Backups.</strong>{' '}
                 {web
-                  ? 'Before overwriting a file in place for the first time in a session, the browser saves the original XML in local IndexedDB storage (if that backup fails, nothing is written). Use “Download original .bak” after saving to keep a copy on disk. Row labels are also stored locally in this browser and can be imported/exported as .midibrain.json.'
+                  ? 'Before overwriting a nonempty file for the first time in a session, including Save As, the browser saves the original XML in local IndexedDB storage (if that backup fails, nothing is written). Use “Download original .bak” after saving to keep a copy on disk. Export labels as .midibrain.json to keep them with downloaded copies.'
                   : <>The first time a session overwrites a preset, the editor copies the original alongside it as <code className="text-zinc-400">&lt;filename&gt;.bak</code> in the same folder, before writing your changes.</>}
               </li>
               <li>

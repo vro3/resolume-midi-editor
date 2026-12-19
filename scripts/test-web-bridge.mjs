@@ -24,6 +24,11 @@ function createMemoryIdb(opts = {}) {
             const map = stores.get(storeName);
             let failed = false;
             const store = {
+              getAllKeys() {
+                const r = { result: Array.from(map.keys()), onsuccess: null };
+                queueMicrotask(() => r.onsuccess?.());
+                return r;
+              },
               get(key) {
                 const r = { result: undefined, onsuccess: null, onerror: null };
                 queueMicrotask(() => {
@@ -201,7 +206,7 @@ test('fallback file picker cancel returns null, example save prompts Save As, an
   const ex = await api.web.openExamplePreset();
   assert.equal(ex.path, EXAMPLE_PATH);
   const saved = await api.saveResolumeFile(EXAMPLE_PATH, '<edited/>');
-  assert.deepEqual(saved, { path: 'Resolume Preset.xml' });
+  assert.ok(saved.path.endsWith('/Resolume Preset.xml'));
   assert.deepEqual(downloads, [{ filename: 'Resolume Preset.xml', text: '<edited/>' }]);
 
   await assert.rejects(
@@ -287,4 +292,15 @@ test('two identical filenames keep independent destinations, sidecars and backup
   await api.saveResolumeFile(first.path, 'newer');
   await assert.rejects(reopened.saveResolumeFile(path, 'stale'), /changed on disk/);
   assert.equal(a.text, 'newer');
+});
+
+test('unverified filename-only labels are recoverable without applying them to the next preset', async () => {
+  const h = makeFakeFileHandle('Same.xml', '<xml/>');
+  const { api } = createWebBridge({ exampleXml: '', indexedDB: createMemoryIdb(), showOpenFilePicker: async () => [h] });
+  await api.writeSidecar('MIDI/Same.xml', { labels: { a: 'legacy' } });
+  await api.writeSidecar('Other.xml', { labels: { b: 'unrelated' } });
+  const opened = await api.openResolumeFile();
+  assert.equal(await api.readSidecar(opened.path), null);
+  assert.deepEqual(await api.web.earlierCopies(opened.path), [{path:'MIDI/Same.xml',backup:false,labels:true}]);
+  assert.equal((await api.readSidecar('MIDI/Same.xml')).labels.a, 'legacy');
 });

@@ -158,6 +158,23 @@ async function idbGet<T>(idb: IDBFactory | undefined, storeName: string, key: st
   }
 }
 
+// Earlier versions used a basename or a single folder and basename. Keep
+// those records downloadable without attaching them to an unverified file.
+async function earlierKeys(idb: IDBFactory, store: string, name: string): Promise<string[]> {
+  const db = await openDb(idb);
+  try {
+    return await new Promise<string[]>((resolve, reject) => {
+      const req = db.transaction(store, 'readonly').objectStore(store).getAllKeys();
+      req.onsuccess = () => resolve(req.result.filter((key): key is string =>
+        typeof key === 'string' && key !== EXAMPLE_PATH && !/^file-[a-f0-9-]{36}[/]/i.test(key) &&
+        baseName(key) === name));
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
 async function idbPut(idb: IDBFactory | undefined, storeName: string, key: string, value: unknown): Promise<void> {
   if (!idb) throw new Error('Browser storage (IndexedDB) is unavailable.');
   const db = await openDb(idb);
@@ -383,6 +400,15 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
           throw err;
         }
       },
+      async earlierCopies(presetPath: string) {
+        if (!idb || presetPath === EXAMPLE_PATH) return [];
+        const name = baseName(presetPath);
+        const [backups, labels] = await Promise.all([
+          earlierKeys(idb, STORE_BACKUPS, name), earlierKeys(idb, STORE_SIDECARS, name),
+        ]);
+        return Array.from(new Set([...backups, ...labels])).filter(path => path !== presetPath)
+          .map(path => ({ path, backup: backups.includes(path), labels: labels.includes(path) }));
+      },
       async hasBackup(presetPath: string) {
         try {
           return (await idbGet<StoredBackup>(idb, STORE_BACKUPS, presetPath)) !== null;
@@ -509,7 +535,8 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
       // Safari / Firefox download fallback — never overwrites the original on disk.
       const outName = targetPath && !isExample ? baseName(targetPath) : 'Resolume Preset.xml';
       downloadText(outName, text, 'application/xml');
-      return { path: outName };
+      const path = targetPath && !isExample ? targetPath : `import-${crypto.randomUUID()}/${outName}`;
+      return { path };
     },
 
     async listPresets(): Promise<PresetListing> {
