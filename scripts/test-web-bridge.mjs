@@ -63,6 +63,7 @@ function makeFakeFileHandle(name, initialText) {
   return {
     kind: 'file',
     name,
+    async isSameEntry(other) { return other === this; },
     get text() { return content; },
     get writeCount() { return writeCount; },
     async getFile() {
@@ -158,15 +159,16 @@ test('in-place save backs up original XML once per session and aborts write if b
   });
 
   const opened = await api.openResolumeFile();
-  assert.deepEqual(opened, { path: 'Show.xml', text: '<orig/>' });
+  assert.ok(opened.path.endsWith('/Show.xml'));
+  assert.equal(opened.text, '<orig/>');
 
-  await api.saveResolumeFile('Show.xml', '<v1/>');
-  await api.saveResolumeFile('Show.xml', '<v2/>');
+  await api.saveResolumeFile(opened.path, '<v1/>');
+  await api.saveResolumeFile(opened.path, '<v2/>');
   assert.equal(handle.text, '<v2/>');
   assert.equal(handle.writeCount, 2);
-  assert.equal(await api.web.hasBackup('Show.xml'), true);
+  assert.equal(await api.web.hasBackup(opened.path), true);
 
-  assert.equal(await api.web.downloadBackup('Show.xml'), true);
+  assert.equal(await api.web.downloadBackup(opened.path), true);
   assert.deepEqual(downloads, [{ filename: 'Show.xml.bak', text: '<orig/>' }]);
 
   // If IndexedDB backup fails, write is aborted with zero disk writes.
@@ -177,9 +179,9 @@ test('in-place save backs up original XML once per session and aborts write if b
     showOpenFilePicker: async () => [handle2],
     showSaveFilePicker: async () => handle2,
   });
-  await failApi.openResolumeFile();
+  const other = await failApi.openResolumeFile();
   await assert.rejects(
-    () => failApi.saveResolumeFile('Protected.xml', '<clobber/>'),
+    () => failApi.saveResolumeFile(other.path, '<clobber/>'),
     /nothing was written/,
   );
   assert.equal(handle2.text, '<keep/>');
@@ -245,4 +247,44 @@ test('keyboard shortcuts and beforeunload dirty guard attach/detach cleanly', ()
   off();
   assert.equal(listeners.get('keydown')?.size, 0);
   dispose();
+});
+
+test('Save As protects nonempty destinations and backs up a new file on its first overwrite', async () => {
+  const existing = makeFakeFileHandle('Show.xml', 'existing');
+  let target = existing;
+  const { api } = createWebBridge({ exampleXml: '', indexedDB: createMemoryIdb({ failBackupPut: true }),
+    showSaveFilePicker: async () => target });
+  await assert.rejects(api.saveResolumeFile(null, 'clobber'), /nothing was written/);
+  assert.equal(existing.writeCount, 0);
+  target = makeFakeFileHandle('Show.xml', '');
+  const saved = await api.saveResolumeFile(null, 'first');
+  await assert.rejects(api.saveResolumeFile(saved.path, 'second'), /nothing was written/);
+  assert.equal(target.text, 'first');
+});
+
+test('two identical filenames keep independent destinations, sidecars and backups across sessions', async () => {
+  const a = makeFakeFileHandle('Show.xml', 'one');
+  const b = makeFakeFileHandle('Show.xml', 'two');
+  const copies = [];
+  const env = { exampleXml: '', indexedDB: createMemoryIdb(), showOpenFilePicker: async () => [a],
+    showSaveFilePicker: async () => b, downloadText: (_, text) => copies.push(text) };
+  const { api } = createWebBridge(env);
+  const first = await api.openResolumeFile();
+  const second = await api.saveResolumeFile(null, 'edited B');
+  assert.notEqual(first.path, second.path);
+  await api.writeSidecar(first.path, { labels: { key: 'A' } });
+  await api.writeSidecar(second.path, { labels: { key: 'B' } });
+  await api.saveResolumeFile(first.path, 'edited A');
+  assert.equal(a.text, 'edited A');
+  assert.equal(b.text, 'edited B');
+  const reopened = createWebBridge(env).api;
+  const path = (await reopened.openResolumeFile()).path;
+  assert.equal(path, first.path);
+  assert.equal((await reopened.readSidecar(path)).labels.key, 'A');
+  await reopened.web.downloadBackup(path);
+  await reopened.web.downloadBackup(second.path);
+  assert.deepEqual(copies, ['one', 'two']);
+  await api.saveResolumeFile(first.path, 'newer');
+  await assert.rejects(reopened.saveResolumeFile(path, 'stale'), /changed on disk/);
+  assert.equal(a.text, 'newer');
 });

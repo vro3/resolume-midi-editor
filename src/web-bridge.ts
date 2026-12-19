@@ -12,7 +12,8 @@ import type {
 } from './types/api.ts';
 
 const DB_NAME = 'resolume-editor-web-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const STORE_ENTRIES = 'fileEntries';
 const STORE_SIDECARS = 'sidecars';
 const STORE_BACKUPS = 'backups';
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -28,6 +29,7 @@ export interface StoredBackup {
 export interface WebFileHandleLike {
   readonly kind: 'file';
   readonly name: string;
+  isSameEntry?(other: WebFileHandleLike): Promise<boolean>;
   getFile(): Promise<{ text(): Promise<string>; size?: number }>;
   createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>;
 }
@@ -133,6 +135,7 @@ function openDb(idb: IDBFactory): Promise<IDBDatabase> {
     const req = idb.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_ENTRIES)) db.createObjectStore(STORE_ENTRIES);
       if (!db.objectStoreNames.contains(STORE_SIDECARS)) db.createObjectStore(STORE_SIDECARS);
       if (!db.objectStoreNames.contains(STORE_BACKUPS)) db.createObjectStore(STORE_BACKUPS);
     };
@@ -272,13 +275,35 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
   };
   let beforeUnloadAttached = false;
 
-  async function ensureBackupBeforeOverwrite(targetPath: string, currentHandle: WebFileHandleLike): Promise<void> {
-    if (backedUpThisSession.has(targetPath)) return;
-    let original = openedOriginals.get(targetPath);
-    if (original === undefined) {
-      const f = await currentHandle.getFile();
-      original = await f.text();
+  // A filename (even with its immediate parent) cannot identify a file.
+  // Keep browser handles local. If storage fails, isolate the file for this session.
+  type Entry = { path: string; handle: WebFileHandleLike };
+  const knownEntries = new Map<string, Entry[]>();
+  async function entryPath(handle: WebFileHandleLike): Promise<string> {
+    const name = handle.name;
+    let entries = knownEntries.get(name);
+    if (!entries) {
+      entries = await idbGet<Entry[]>(idb, STORE_ENTRIES, name).catch(() => null) ?? [];
+      knownEntries.set(name, entries);
     }
+    for (const entry of entries) {
+      if (entry.handle === handle || await handle.isSameEntry?.(entry.handle).catch(() => false)) return entry.path;
+    }
+    const path = `file-${crypto.randomUUID()}/${name}`;
+    entries.push({ path, handle });
+    if (handle.isSameEntry) await idbPut(idb, STORE_ENTRIES, name, entries).catch(() => {});
+    return path;
+  }
+
+  async function ensureBackupBeforeOverwrite(targetPath: string, currentHandle: WebFileHandleLike): Promise<void> {
+    const file = await currentHandle.getFile();
+    if (file.size !== undefined && file.size > MAX_FILE_BYTES) throw new Error('Existing preset is too large to back up.');
+    const original = await file.text();
+    checkPresetSize(original);
+    if (openedOriginals.has(targetPath) && openedOriginals.get(targetPath) !== original) {
+      throw new Error('This preset changed on disk. Reopen it or save to a new file. Nothing was written.');
+    }
+    if (backedUpThisSession.has(targetPath) || !original.length) return;
     const backup: StoredBackup = {
       path: targetPath,
       filename: baseName(targetPath),
@@ -299,7 +324,7 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
     for await (const entry of dir.values()) {
       if (entry.kind !== 'file') continue;
       if (entry.name.startsWith('.') || !entry.name.toLowerCase().endsWith('.xml')) continue;
-      const p = `${dir.name}/${entry.name}`;
+      const p = await entryPath(entry);
       folderHandles.set(p, entry);
       entries.push({ name: entry.name.replace(/\.xml$/i, ''), path: p });
     }
@@ -413,7 +438,7 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
         }
         const text = await file.text();
         checkPresetSize(text);
-        const key = handle.name;
+        const key = await entryPath(handle);
         fileHandles.set(key, handle);
         openedOriginals.set(key, text);
         backedUpThisSession.delete(key);
@@ -423,9 +448,8 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
       const picked = await pickFile('.xml,text/xml,application/xml');
       if (!picked) return null;
       checkPresetSize(picked.text);
-      fileHandles.delete(picked.name);
-      openedOriginals.set(picked.name, picked.text);
-      return { path: picked.name, text: picked.text };
+      // Without a file handle the browser gives no reliable identity.
+      return { path: `import-${crypto.randomUUID()}/${picked.name}`, text: picked.text };
     },
 
     async openResolumePath(targetPath: string): Promise<ResolumeFileResult | null> {
@@ -456,6 +480,7 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
         const writable = await existingHandle.createWritable();
         await writable.write(text);
         await writable.close();
+        openedOriginals.set(targetPath, text);
         return { path: targetPath };
       }
 
@@ -471,13 +496,13 @@ export function createWebBridge(env: WebBridgeEnv): { api: ResolumeEditorApi; pl
           if (isAbortError(err)) return null;
           throw err;
         }
+        const outPath = await entryPath(handle);
+        await ensureBackupBeforeOverwrite(outPath, handle);
         const writable = await handle.createWritable();
         await writable.write(text);
         await writable.close();
-        const outPath = handle.name;
         fileHandles.set(outPath, handle);
         openedOriginals.set(outPath, text);
-        backedUpThisSession.add(outPath);
         return { path: outPath };
       }
 
